@@ -1,4 +1,3 @@
-#! /usr/bin/env python2
 """
 balbuzard
 
@@ -116,12 +115,12 @@ __version__ = '0.20'
 
 #--- IMPORTS ------------------------------------------------------------------
 
-import sys, re, os, os.path, optparse, glob, zipfile, time, string, fnmatch, imp
+import sys, re, os, os.path, optparse, glob, zipfile, time, fnmatch
 import csv
 
 # try to import magic.py - see http://www.jsnp.net/code/magic.py or PyPI/magic
 try:
-    from thirdparty.magic import magic
+    from .thirdparty.magic import magic
     MAGIC = True
 except:
     MAGIC = False
@@ -162,7 +161,7 @@ class Pattern (object):
         self.nocase = nocase
         if nocase:
             # transform pat to lowercase
-            self.pat_lower = map(string.lower, self.pat)
+            self.pat_lower = list(map(str.lower, self.pat))
         self.single = single
         self.weight = weight
         # for profiling:
@@ -194,7 +193,7 @@ class Pattern (object):
                     valid = self.filter(value=match, index=i, pattern=self)
                 if valid: found.append((i, match))
                 # debug message:
-                else: print 'Filtered out %s: %s' % (self.name, repr(match))
+                else: print('Filtered out %s: %s' % (self.name, repr(match)))
         return found
 
 
@@ -335,7 +334,7 @@ class Balbuzard (object):
                 yield pattern, matches
         if YARA and self.yara_rules is not None:
             for rules in self.yara_rules:
-                yara_matches = rules.match(data=data)
+                yara_matches = rules.match(data=data.encode('latin-1'))
                 for match in yara_matches:
                     # create a fake pattern object, with a single match:
                     pattern = Pattern(match.rule)
@@ -352,17 +351,17 @@ class Balbuzard (object):
         (index in data, matched string).
         Version with profiling, to check which patterns take time.
         """
-        start = time.clock()
+        start = time.perf_counter()
         # prep lowercase version of data for case-insensitive patterns
         data_lower = data.lower()
         for pattern in self.patterns:
-            start_pattern = time.clock()
+            start_pattern = time.perf_counter()
             matches = pattern.find_all(data, data_lower)
-            pattern.time = time.clock()-start_pattern
+            pattern.time = time.perf_counter()-start_pattern
             pattern.total_time += pattern.time
             if len(matches)>0:
                 yield pattern, matches
-        self.time = time.clock()-start
+        self.time = time.perf_counter()-start
 
     def count (self, data):
         """
@@ -384,31 +383,31 @@ class Balbuzard (object):
         """
         for pattern, matches in self.scan(data):
             if hexdump:
-                print "-"*79
-                print "%s:" % pattern.name
+                print("-"*79)
+                print("%s:" % pattern.name)
             for index, match in matches:
                 # limit matched string display to 50 chars:
                 m = repr(match)
                 if len(m)> 50 and not long_strings:
                     m = m[:24]+'...'+m[-23:]
                 if hexdump:
-                    print "at %08X: %s" % (index, m)
+                    print("at %08X: %s" % (index, m))
                     # 5 lines of hexadecimal dump around the pattern: 2 lines = 32 bytes
                     start = max(index-32, 0) & 0xFFFFFFF0
                     index_end = index + len(match)
                     end = min(index_end+32+15, len(data)) & 0xFFFFFFF0
                     length = end-start
                     #print start, end, length
-                    print hexdump3(data[start:end], length=16, startindex=start)
-                    print ""
+                    print(hexdump3(data[start:end], length=16, startindex=start))
+                    print("")
                 else:
-                    print "at %08X: %s - %s" % (index, pattern.name, m)
+                    print("at %08X: %s - %s" % (index, pattern.name, m))
                 if csv_writer is not None:
                     #['Filename', 'Index', 'Pattern name', 'Found string', 'Length']
                     csv_writer.writerow([filename, '0x%08X' % index, pattern.name,
                         m, len(match)])
         # blank line between each file:
-        print ''
+        print('')
 
     ##            if item == "EXE MZ headers" and MAGIC:
     ##                # Check if it's really a EXE header
@@ -429,7 +428,10 @@ patterns = []
 
 # HEXDUMP from http://aspn.activestate.com/ASPN/Cookbook/Python/Recipe/142812
 
-FILTER=''.join([(len(repr(chr(x)))==3) and chr(x) or '.' for x in range(256)])
+#FILTER=''.join([(len(repr(chr(x)))==3) and chr(x) or '.' for x in range(256)])
+FILTER_BYTES = bytes(
+    (x if len(repr(chr(x))) == 3 else ord('.')) for x in range(256)
+)
 
 ##def hexdump(src, length=8):
 ##    N=0; result=''
@@ -453,16 +455,21 @@ FILTER=''.join([(len(repr(chr(x)))==3) and chr(x) or '.' for x in range(256)])
 # my improved hexdump, to add a start index:
 def hexdump3(src, length=8, startindex=0):
     """
-    Returns a hexadecimal dump of a binary string.
+    Returns a hexadecimal dump of a (text or bytes) string.
     length: number of bytes per row.
     startindex: index of 1st byte.
     """
-    result=[]
-    for i in xrange(0, len(src), length):
-       s = src[i:i+length]
-       hexa = ' '.join(["%02X"%ord(x) for x in s])
-       printable = s.translate(FILTER)
-       result.append("%04X   %-*s   %s\n" % (i+startindex, length*3, hexa, printable))
+    # ensure bytes
+    if isinstance(src, str):
+        bsrc = src.encode('latin-1', 'ignore')
+    else:
+        bsrc = src
+    result = []
+    for i in range(0, len(bsrc), length):
+        chunk = bsrc[i:i+length]
+        hexa = ' '.join(f"{b:02X}" for b in chunk)
+        printable = chunk.translate(FILTER_BYTES).decode('latin-1', 'ignore')
+        result.append(f"{i+startindex:04X}   {hexa:<{length*3}}   {printable}\n")
     return ''.join(result)
 
 
@@ -512,7 +519,7 @@ def ziglob (zipfileobj, pathname):
     filenames, using wildcards, e.g. *.txt
     """
     files = zipfileobj.namelist()
-    for f in files: print f
+    for f in files: print(f)
     for f in fnmatch.filter(files, pathname):
         yield f
 
@@ -536,17 +543,19 @@ def iter_files(files, recursive=False, zip_password=None, zip_fname='*'):
         for filename in iglob(filespec):
             if zip_password is not None:
                 # Each file is a zip archive:
-                print 'Opening zip archive %s with provided password' % filename
+                print('Opening zip archive %s with provided password' % filename)
                 z = zipfile.ZipFile(filename, 'r')
-                print 'Looking for file(s) matching "%s"' % zip_fname
+                print('Looking for file(s) matching "%s"' % zip_fname)
                 for filename in ziglob(z, zip_fname):
-                    print 'Opening file in zip archive:', filename
-                    data = z.read(filename, zip_password)
+                    print('Opening file in zip archive:', filename)
+                    data = z.read(filename, zip_password.encode('utf-8'))
+                    # and then decode to str so the rest of the code (which uses ord/chr) works:
+                    data = data.decode('latin-1')
                     yield filename, data
             else:
                 # normal file
-                print 'Opening file', filename
-                data = open(filename, 'rb').read()
+                print('Opening file', filename)
+                data = open(filename, 'rb').read().decode('latin-1')
                 yield filename, data
 
 
@@ -576,7 +585,7 @@ patfile = os.path.join(main_dir, 'patterns.py')
 # save __doc__, else it seems to be overwritten:
 d = __doc__
 #print 'patfile:', patfile
-execfile(patfile)
+exec(compile(open(patfile, "rb").read(), patfile, 'exec'))
 __doc__ = d
 del d
 
@@ -605,28 +614,28 @@ def main():
 
     # Print help if no argurments are passed
     if len(args) == 0:
-        print __doc__
+        print(__doc__)
         parser.print_help()
         sys.exit()
 
     # load plugins
     for f in rglob(plugins_dir, 'bbz*.py'): # glob.iglob('plugins/bbz*.py'):
-        print 'Loading plugin from', relpath(f, plugins_dir)
-        execfile(f)
+        print('Loading plugin from', relpath(f, plugins_dir))
+        exec(compile(open(f, "rb").read(), f, 'exec'))
 
     # load yara plugins
     if YARA:
         yara_rules = []
         for f in rglob(plugins_dir, '*.yara'):  #glob.iglob('plugins/*.yara'):  # or bbz*.yara?
-            print 'Loading yara plugin from', relpath(f, plugins_dir)
+            print('Loading yara plugin from', relpath(f, plugins_dir))
             yara_rules.append(yara.compile(f))
     else:
         yara_rules = None
 
     # open CSV file
     if options.csv:
-        print 'Writing output to CSV file: %s' % options.csv
-        csvfile = open(options.csv, 'wb')
+        print('Writing output to CSV file: %s' % options.csv)
+        csvfile = open(options.csv, 'w', newline='', encoding='utf-8')
         csv_writer = csv.writer(csvfile)
         csv_writer.writerow(['Filename', 'Index', 'Pattern name',
             'Found string', 'Length'])
@@ -637,10 +646,10 @@ def main():
     # scan each file provided as argument:
     for filename, data in iter_files(args, options.recursive,
         options.zip_password, options.zip_fname):
-        print "="*79
-        print "File: %s\n" % filename
+        print("="*79)
+        print("File: %s\n" % filename)
         if MAGIC:
-            print "Filetype according to magic: %s\n" % magic.whatis(data)
+            print("Filetype according to magic: %s\n" % magic.whatis(data.encode('latin-1')))
         bbz = Balbuzard(patterns, yara_rules=yara_rules)
         bbz.scan_display(data, filename, hexdump=options.verbose, csv_writer=csv_writer, long_strings=options.long_strings)
 

@@ -1,4 +1,3 @@
-#! /usr/bin/env python2
 """
 Setup script for Balbuzard using distutils
 
@@ -18,15 +17,13 @@ to install this package.
 #--- TODO ---------------------------------------------------------------------
 
 # - deploy scripts?
-# - version for python 3 using 2to3
+# - version for python 3 using 2to3.
 
 #--- IMPORTS ------------------------------------------------------------------
 ##try:
 ##    from setuptools import setup
 ##except ImportError:
-from distutils.core import setup
-
-from distutils.command.install import INSTALL_SCHEMES
+from setuptools import setup
 
 import sys, os, fnmatch
 
@@ -55,8 +52,8 @@ classifiers=[
     "License :: OSI Approved :: BSD License",
     "Operating System :: OS Independent",
     "Programming Language :: Python",
-    "Programming Language :: Python :: 2",
-#    "Programming Language :: Python :: 3",
+#    "Programming Language :: Python :: 2",
+    "Programming Language :: Python :: 3",
     "Topic :: Security",
 ]
 
@@ -242,20 +239,7 @@ entry_points = {
 #=== MAIN =====================================================================
 
 def main():
-    if sys.version >= '3.0':
-        s = "Sorry, %s %s requires Python 2.x."
-        print(s % (name, version))
-        sys.exit(1)
-##    if sys.version < required_python_version:
-##        s = "I'm sorry, but %s %s requires Python %s or later."
-##        print(s % (name, version, required_python_version))
-##        sys.exit(1)
-##    # set default location for "data_files" to
-##    # platform specific "site-packages" location
-##    for scheme in list(INSTALL_SCHEMES.values()):
-##        scheme['data'] = scheme['purelib']
-
-    dist = setup(
+    setup(
         name=name,
         version=version,
         description=desc,
@@ -263,18 +247,13 @@ def main():
         long_description_content_type="text/markdown",
         classifiers=classifiers,
         author=author,
-        # author_email=author_email,
         url=url,
         license=license,
-##        package_dir=package_dir,
         packages=packages,
-        package_data = package_data,
-        download_url=download_url,
-#        data_files=data_files,
-#        scripts=scripts,
+        package_data=package_data,
         entry_points=entry_points,
+        python_requires=">=3.8",
     )
-
 
 if __name__ == "__main__":
     main()
